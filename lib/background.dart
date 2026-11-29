@@ -19,7 +19,7 @@ const chCall = AndroidNotificationChannel('sbai_call_v2', 'สายเรีย
 
 const msgDetails = NotificationDetails(android: AndroidNotificationDetails('sbai_msg', 'ข้อความใหม่',
     importance: Importance.high, priority: Priority.high, category: AndroidNotificationCategory.message));
-const callDetails = NotificationDetails(android: AndroidNotificationDetails('sbai_call_v2', 'สายเรียกเข้า',
+final callDetails = NotificationDetails(android: AndroidNotificationDetails('sbai_call_v2', 'สายเรียกเข้า',
     playSound: true, sound: RawResourceAndroidNotificationSound('ringtone'), enableVibration: true, audioAttributesUsage: AudioAttributesUsage.notificationRingtone,
     additionalFlags: Int32List.fromList(<int>[4]),
     importance: Importance.max, priority: Priority.max, category: AndroidNotificationCategory.call,
