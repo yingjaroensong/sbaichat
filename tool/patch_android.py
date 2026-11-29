@@ -91,4 +91,9 @@ for g in ['android/app/build.gradle', 'android/app/build.gradle.kts']:
     p.write_text(s)
     print('signing patched', g)
 
+# notification ringtone (res/raw/ringtone.wav)
+raw = pathlib.Path('android/app/src/main/res/raw'); raw.mkdir(parents=True, exist_ok=True)
+if pathlib.Path('assets/sounds/ringtone.wav').exists():
+    shutil.copyfile('assets/sounds/ringtone.wav', raw / 'ringtone.wav')
+    (raw / 'keep.xml').write_text('<?xml version="1.0" encoding="utf-8"?>\n<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@raw/ringtone" />\n')
 print('patched')
