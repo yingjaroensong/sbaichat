@@ -2,6 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
+import 'package:flutter/services.dart';
+import 'package:audioplayers/audioplayers.dart';
+import '../background.dart' show notif;
 import '../api.dart';
 import '../widgets.dart';
 
@@ -22,6 +25,36 @@ class _CallScreenState extends State<CallScreen> {
   int? callId; String status = ''; Timer? poll, clock; bool ended = false, answered = false, muted = false, speaker = false;
   int seconds = 0; List iceServers = [];
   final List<RTCIceCandidate> pendingRemote = []; bool remoteSet = false;
+  // ---- call sounds ----
+  final AudioPlayer tonePlayer = AudioPlayer();
+  Timer? vibe;
+  Future<void> _loop(String file, {bool earpiece = false}) async {
+    try {
+      await tonePlayer.stop();
+      await tonePlayer.setAudioContext(AudioContext(android: AudioContextAndroid(
+        isSpeakerphoneOn: !earpiece, stayAwake: true,
+        contentType: AndroidContentType.sonification,
+        usageType: earpiece ? AndroidUsageType.voiceCommunicationSignalling : AndroidUsageType.notificationRingtone,
+        audioFocus: AndroidAudioFocus.gainTransient)));
+      await tonePlayer.setReleaseMode(ReleaseMode.loop);
+      await tonePlayer.play(AssetSource('sounds/$file'), volume: 1.0);
+    } catch (_) {}
+  }
+  void _startRinging() {
+    _loop('ringtone.wav');
+    vibe?.cancel();
+    HapticFeedback.heavyImpact();
+    vibe = Timer.periodic(const Duration(milliseconds: 1500), (_) => HapticFeedback.heavyImpact());
+  }
+  Future<void> _stopTones() async { vibe?.cancel(); vibe = null; try { await tonePlayer.stop(); } catch (_) {} }
+  Future<void> _playHangup() async {
+    vibe?.cancel();
+    try {
+      await tonePlayer.stop();
+      await tonePlayer.setReleaseMode(ReleaseMode.release);
+      await tonePlayer.play(AssetSource('sounds/hangup.wav'), volume: 1.0);
+    } catch (_) {}
+  }
 
   @override
   void initState() {
@@ -29,8 +62,8 @@ class _CallScreenState extends State<CallScreen> {
     CallScreen.active = true;
     localR.initialize(); remoteR.initialize();
     speaker = widget.video;
-    if (widget.outgoingCall) { status = 'กำลังโทร...'; _startOutgoing(); }
-    else { callId = widget.callId; status = widget.video ? 'วิดีโอคอลเข้า' : 'สายเรียกเข้า'; _poll(); }
+    if (widget.outgoingCall) { status = 'กำลังโทร...'; _loop('ringback.wav', earpiece: !widget.video); _startOutgoing(); }
+    else { callId = widget.callId; status = widget.video ? 'วิดีโอคอลเข้า' : 'สายเรียกเข้า'; _startRinging(); notif.cancel(100000 + (widget.callId ?? 0)); _poll(); }
   }
 
   Future<void> _media() async {
@@ -41,7 +74,7 @@ class _CallScreenState extends State<CallScreen> {
     pc!.onIceCandidate = (c) { if (c.candidate != null) _signal('candidate', {'candidate': c.candidate, 'sdpMid': c.sdpMid, 'sdpMLineIndex': c.sdpMLineIndex}); };
     pc!.onTrack = (e) { if (e.streams.isNotEmpty) setState(() => remoteR.srcObject = e.streams[0]); };
     pc!.onConnectionState = (s) {
-      if (s == RTCPeerConnectionState.RTCPeerConnectionStateConnected) { _startClock(); }
+      if (s == RTCPeerConnectionState.RTCPeerConnectionStateConnected) { _stopTones(); _startClock(); }
       if (s == RTCPeerConnectionState.RTCPeerConnectionStateFailed) { setState(() => status = 'เชื่อมต่อไม่สำเร็จ'); _hangup(); }
     };
     Helper.setSpeakerphoneOn(speaker);
@@ -60,6 +93,7 @@ class _CallScreenState extends State<CallScreen> {
   }
 
   Future<void> _answer() async {
+    _stopTones();
     setState(() { answered = true; status = 'กำลังเชื่อมต่อ...'; });
     try {
       final r = await Api.post('call_answer', {'call_id': callId, 'accept': 1});
@@ -80,7 +114,7 @@ class _CallScreenState extends State<CallScreen> {
     try {
       final r = await Api.get('call_poll', {'call_id': callId});
       final st = r['status'];
-      if (widget.outgoingCall && st == 'accepted' && !answered) setState(() { answered = true; status = 'กำลังเชื่อมต่อ...'; });
+      if (widget.outgoingCall && st == 'accepted' && !answered) { _stopTones(); setState(() { answered = true; status = 'กำลังเชื่อมต่อ...'; }); }
       if (st == 'rejected') { setState(() => status = 'ปลายสายปฏิเสธ'); return _endSoon(); }
       if (st == 'missed') { setState(() => status = 'ไม่มีผู้รับสาย'); return _endSoon(); }
       if (st == 'ended') { setState(() => status = 'วางสายแล้ว'); return _endSoon(); }
@@ -111,14 +145,16 @@ class _CallScreenState extends State<CallScreen> {
   void _startClock() { if (clock != null) return; clock = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {
     seconds++; status = '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}'; })); }
 
-  Future<void> _hangup() async { if (callId != null && !ended) { try { await Api.post('call_end', {'call_id': callId}); } catch (_) {} } _close(); }
-  void _endSoon() { if (ended) return; ended = true; Future.delayed(const Duration(milliseconds: 1500), _close); }
+  Future<void> _hangup() async {
+    _playHangup(); if (callId != null && !ended) { try { await Api.post('call_end', {'call_id': callId}); } catch (_) {} } _close(); }
+  void _endSoon() { if (ended) return; ended = true; _playHangup(); Future.delayed(const Duration(milliseconds: 1500), _close); }
   void _close() { ended = true; if (mounted && Navigator.canPop(context)) Navigator.pop(context); }
 
   @override
   void dispose() {
     CallScreen.active = false;
-    poll?.cancel(); clock?.cancel();
+    poll?.cancel(); clock?.cancel(); vibe?.cancel();
+    final tp = tonePlayer; Future.delayed(const Duration(milliseconds: 1200), () { tp.stop(); tp.dispose(); });
     if (!ended && callId != null) { Api.post('call_end', {'call_id': callId}).catchError((_) => <String, dynamic>{}); }
     local?.getTracks().forEach((t) => t.stop()); local?.dispose(); pc?.close();
     localR.dispose(); remoteR.dispose();
