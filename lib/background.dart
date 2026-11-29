@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 import 'dart:ui';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_background_service/flutter_background_service.dart';
@@ -13,11 +14,14 @@ final FlutterLocalNotificationsPlugin notif = FlutterLocalNotificationsPlugin();
 const chService = AndroidNotificationChannel('sbai_service', 'SBAI Chat ทำงานเบื้องหลัง',
     description: 'ใช้รอรับข้อความใหม่', importance: Importance.low, showBadge: false);
 const chMsg = AndroidNotificationChannel('sbai_msg', 'ข้อความใหม่', importance: Importance.high);
-const chCall = AndroidNotificationChannel('sbai_call', 'สายเรียกเข้า', importance: Importance.max);
+const chCall = AndroidNotificationChannel('sbai_call_v2', 'สายเรียกเข้า', importance: Importance.max,
+    playSound: true, sound: RawResourceAndroidNotificationSound('ringtone'), enableVibration: true);
 
 const msgDetails = NotificationDetails(android: AndroidNotificationDetails('sbai_msg', 'ข้อความใหม่',
     importance: Importance.high, priority: Priority.high, category: AndroidNotificationCategory.message));
-const callDetails = NotificationDetails(android: AndroidNotificationDetails('sbai_call', 'สายเรียกเข้า',
+const callDetails = NotificationDetails(android: AndroidNotificationDetails('sbai_call_v2', 'สายเรียกเข้า',
+    playSound: true, sound: RawResourceAndroidNotificationSound('ringtone'), enableVibration: true, audioAttributesUsage: AudioAttributesUsage.notificationRingtone,
+    additionalFlags: Int32List.fromList(<int>[4]),
     importance: Importance.max, priority: Priority.max, category: AndroidNotificationCategory.call,
     fullScreenIntent: true, ongoing: true, autoCancel: true, timeoutAfter: 45000));
 
